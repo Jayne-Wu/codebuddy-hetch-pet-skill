@@ -264,13 +264,89 @@ python "{SKILL_DIR}/scripts/extract_strip_frames.py" \
 
 Then re-run inspect, compose, and validate.
 
+## Parallel Execution Strategy
+
+To speed up the workflow, generate animation strips in parallel when their
+dependencies are met:
+
+**Phase 1 (after base is done):** Generate `idle`, `running-right`, `waving`,
+`jumping`, `failed`, `waiting`, `running`, `review` — all 8 at once.
+Each only depends on `base`.
+
+**Phase 2 (after running-right is done):** Handle `running-left` — either
+mirror from `running-right` or generate independently.
+
+### Job Manifest Update Format
+
+After each successful generation, update `imagegen-jobs.json`:
+- Set `"status": "complete"` for the job
+- Add `"source_path"` pointing to the saved strip file
+- Add `"completed_at"` with the current timestamp (ISO 8601)
+
 ## Image Generation Tips
 
 - Use the `image_gen` tool for generating all pet and strip images
-- Always include the canonical base image as reference for strip generation
-- For pets, request a clean chroma-key background (bright uniform color not present in the pet)
-- Keep prompts focused and concise per the prompt files
-- Do not include QA rules, general strategies, or unrelated instructions in image prompts
+- For consistent results, always include the canonical base image as reference
+- Request a clean chroma-key background color not present in the pet palette
+- Keep prompts focused — only include state-specific requirements
+- Do not include QA rules, general strategies, or unrelated instructions in prompts
+- If `image_gen` returns an error, retry with the retry prompt file first
+
+## Error Recovery
+
+### Bad Request or Generation Failure
+1. Retry with the retry prompt file (`prompts/row-retries/{state}.md`)
+2. If still failing, simplify the prompt or adjust the style
+3. As a last resort, skip and regenerate after all other states are done
+
+### Frame Extraction Failure
+- Try `--method stable-slots` for motion jitter
+- Try `--method slots` for overlapping sprites
+- If components extraction fails, inspect the strip manually for clipped sprites
+
+### Validation Failure
+- Non-empty unused cells → the image generator placed content in extra columns
+- Empty used cells → the strip was missing frames or wrongly cropped
+- RGB residue in transparent pixels → OK for PNG, needs fix for WebP
+- Failed atlas size → regenerate or manually resize to 1536×1872
+
+## Brand Discovery Workflow (Brand Name Only Input)
+
+When the user only provides a brand/company/product name (no description or
+reference images):
+
+1. Use web search to find official sources (website, product page, about page)
+2. Extract visual cues: colors, shapes, style, audience, brand personality
+3. Compile a compact briefing with these fields:
+   - `brand_name` — the brand name
+   - `brand_brief` — 2-3 sentence visual/personality summary
+   - `avatar_seed` — suggested pet concept description
+   - `avoid` — things to avoid (logos, trademarks, UI elements)
+   - `brand_sources` — source URLs
+4. Pass `--brand-name` and `--brand-brief` to `prepare_pet_run.py`
+5. Use the briefing as context when generating the base pet prompt
+
+## Troubleshooting
+
+### Windows Path Issues
+- Use forward slashes or escaped backslashes in `--output-dir`
+- Use `Resolve-Path` or absolute paths for reference images
+
+### Pillow Not Found
+```bash
+pip install Pillow
+```
+If using multiple Python versions, specify: `py -3 -m pip install Pillow`
+
+### Script Exits with Error
+- Check the error message for missing files or wrong paths
+- Ensure all dependencies (base, running-right for running-left) are complete
+- Use `--force` flag to overwrite existing output directories
+
+### PET Not Readable at 192x208
+- Adjust the prompt to request a "compact, centered, full-body" sprite
+- Add "readable at 192x208" to the style contract
+- Avoid overly detailed accessories that become unreadable at small scale
 
 ## Output Structure
 
